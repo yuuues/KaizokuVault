@@ -46,3 +46,47 @@ def test_dry_run_does_not_write(tmp_path: Path):
     assert report["updated"] == 0
     assert report["skipped"] == 0
     assert report["warnings"] == 0
+
+
+def test_live_run_copies_files(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    _make_cbz(scan_root / "Akatsuki no Yona" / "Last Heaven_Capítulo 22.00.cbz", size=1000, mtime=100)
+    _make_cbz(scan_root / "Akatsuki no Yona" / "Last Heaven_Capítulo 22.00(1).cbz", size=2000, mtime=200)  # winner
+    target = tmp_path / "consolidado"
+
+    report = consolidate_scan(scan_root, target, tolerance=2, dry_run=False)
+
+    dest = target / "Akatsuki no Yona (es)" / "Chapter 22.00.cbz"
+    assert dest.exists()
+    assert dest.stat().st_size == 2000  # winner is the bigger one
+    assert report["added"] == 1
+
+
+def test_second_run_is_idempotent(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    _make_cbz(scan_root / "Inuyasha" / "scan_Capítulo 1.00.cbz", size=500, mtime=1000)
+    target = tmp_path / "consolidado"
+
+    first = consolidate_scan(scan_root, target, tolerance=2, dry_run=False)
+    assert first["added"] == 1
+
+    second = consolidate_scan(scan_root, target, tolerance=2, dry_run=False)
+    assert second["added"] == 0
+    assert second["updated"] == 0
+    assert second["skipped"] == 1
+
+
+def test_source_grows_triggers_update(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    src_file = scan_root / "Inuyasha" / "scan_Capítulo 1.00.cbz"
+    _make_cbz(src_file, size=500, mtime=1000)
+    target = tmp_path / "consolidado"
+
+    consolidate_scan(scan_root, target, tolerance=2, dry_run=False)
+
+    # Source grows (bigger = better rip)
+    _make_cbz(src_file, size=800, mtime=2000)
+
+    report = consolidate_scan(scan_root, target, tolerance=2, dry_run=False)
+    assert report["updated"] == 1
+    assert (target / "Inuyasha (es)" / "Chapter 1.00.cbz").stat().st_size == 800
