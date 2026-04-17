@@ -1,5 +1,7 @@
+import shutil
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 from typing import Optional
 
 
@@ -27,3 +29,8 @@ def decide_action(src: FileStat, dst: Optional[FileStat], tolerance: float) -> A
     if src.size == dst.size and src.mtime > dst.mtime + tolerance:
         return Action.UPDATE_MTIME
     return Action.SKIP_KEPT
+
+
+def apply_copy(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)  # copy2 preserves mtime

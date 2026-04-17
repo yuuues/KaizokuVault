@@ -36,3 +36,32 @@ def test_smaller_or_older_source_skips_kept():
     src2 = FileStat(size=1000, mtime=50.0)
     dst2 = FileStat(size=1000, mtime=100.0)
     assert decide_action(src2, dst2, TOLERANCE) == Action.SKIP_KEPT
+
+
+from pathlib import Path
+from io_ops import apply_copy
+
+
+def test_apply_copy_creates_dest_and_preserves_mtime(tmp_path: Path):
+    src = tmp_path / "src.cbz"
+    src.write_bytes(b"hello")
+    import os
+    os.utime(src, (12345, 12345))
+
+    dst = tmp_path / "nested" / "dst.cbz"
+    apply_copy(src, dst)
+
+    assert dst.exists()
+    assert dst.read_bytes() == b"hello"
+    assert abs(dst.stat().st_mtime - 12345) < 2
+
+
+def test_apply_copy_overwrites_existing(tmp_path: Path):
+    src = tmp_path / "src.cbz"
+    src.write_bytes(b"new content")
+    dst = tmp_path / "dst.cbz"
+    dst.write_bytes(b"old")
+
+    apply_copy(src, dst)
+
+    assert dst.read_bytes() == b"new content"
