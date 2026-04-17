@@ -8,6 +8,11 @@ _FORBIDDEN = re.compile(r'[<>:"/\\|?*]')
 
 
 def load_env(env_path: Path) -> Dict[str, Any]:
+    if not env_path.is_file():
+        raise SystemExit(
+            f"Config file not found: {env_path}\n"
+            f"Copy .env.example to .env and edit the paths."
+        )
     raw: Dict[str, str] = {}
     for line in env_path.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
@@ -17,6 +22,13 @@ def load_env(env_path: Path) -> Dict[str, Any]:
             continue
         key, _, value = stripped.partition("=")
         raw[key.strip()] = value.strip()
+
+    required = ("SOURCE_ROOT", "TARGET_ROOT")
+    missing = [k for k in required if not raw.get(k)]
+    if missing:
+        raise SystemExit(
+            f"Missing required keys in {env_path}: {', '.join(missing)}"
+        )
 
     scans = [s.strip() for s in raw.get("SCANS", "").split(";") if s.strip()]
     tolerance = int(raw.get("MTIME_TOLERANCE", "2"))

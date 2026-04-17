@@ -1,4 +1,7 @@
 from pathlib import Path
+
+import pytest
+
 from config import load_env, detect_language, sanitize_folder_name
 
 
@@ -46,3 +49,19 @@ def test_sanitizes_windows_reserved_chars():
     assert sanitize_folder_name('Manga:Name<>"|?*') == "MangaName"
     assert sanitize_folder_name("Normal Title") == "Normal Title"
     assert sanitize_folder_name("Has/Slash\\Back") == "HasSlashBack"
+
+
+def test_missing_env_file_raises_systemexit(tmp_path: Path):
+    with pytest.raises(SystemExit) as exc_info:
+        load_env(tmp_path / "nonexistent.env")
+    assert "Config file not found" in str(exc_info.value)
+
+
+def test_missing_required_keys_raises_systemexit(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("SCANS=A\n", encoding="utf-8")  # missing SOURCE_ROOT and TARGET_ROOT
+    with pytest.raises(SystemExit) as exc_info:
+        load_env(env)
+    assert "Missing required keys" in str(exc_info.value)
+    assert "SOURCE_ROOT" in str(exc_info.value)
+    assert "TARGET_ROOT" in str(exc_info.value)

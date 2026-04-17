@@ -17,7 +17,8 @@ _PATTERN = re.compile(
     r"(?P<num>\d+)(?:\.(?P<dec>\d+))?"
     r"(?:\s*_\s*(?P<title>.+?))?"
     r"(?:\((?P<variant>\d+)\))?"
-    r"\.cbz$"
+    r"\.cbz$",
+    re.IGNORECASE,
 )
 
 

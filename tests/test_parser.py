@@ -34,3 +34,8 @@ def test_returns_none_for_unknown_pattern():
 def test_title_coexists_with_variant():
     result = parse_cbz_name("Scan_Capítulo 5.00 _ Título(2).cbz")
     assert result == ChapterInfo(num=5, dec="00", variant=2, title="Título")
+
+
+def test_parses_uppercase_cbz_extension():
+    result = parse_cbz_name("Scan_Capítulo 5.00.CBZ")
+    assert result == ChapterInfo(num=5, dec="00", variant=None, title=None)
