@@ -137,7 +137,7 @@ def run_with_logging(
                 print(line)
 
         for scan_root in scan_roots:
-            write(f"[scan]   {scan_root.name} → {target_root}")
+            write(f"[scan]   {scan_root.name} -> {target_root}")
             report = consolidate_scan(scan_root, target_root, tolerance, dry_run, log_line=write)
             for k in totals:
                 totals[k] += report[k]
