@@ -1,10 +1,11 @@
+import argparse
 import datetime
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from config import detect_language, sanitize_folder_name
+from config import detect_language, load_env, sanitize_folder_name
 from io_ops import Action, FileStat, apply_copy, decide_action
 from parser import parse_cbz_name
 from resolver import Candidate, pick_winner
@@ -149,3 +150,42 @@ def run_with_logging(
             )
 
     return totals
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="consolidar",
+        description="Consolidate Kaizoku manga downloads into a Kavita-friendly library.",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="Print actions but do not write.")
+    parser.add_argument("--verbose", action="store_true", help="Print every action to stdout.")
+    parser.add_argument("--env", default=".env", help="Path to .env file (default: ./.env)")
+    args = parser.parse_args(argv)
+
+    cfg = load_env(Path(args.env))
+
+    source_root = Path(cfg["SOURCE_ROOT"])
+    target_root = Path(cfg["TARGET_ROOT"])
+    tolerance = cfg["MTIME_TOLERANCE"]
+    scans = cfg["SCANS"]
+
+    scan_roots = [source_root / s for s in scans]
+
+    for sr in scan_roots:
+        if not sr.is_dir():
+            print(f"warning: scan folder not found: {sr}", file=sys.stderr)
+
+    totals = run_with_logging(scan_roots, target_root, tolerance, args.dry_run, args.verbose)
+
+    print("---")
+    print(
+        f"TOTAL: {totals['added']} added, {totals['updated']} updated, "
+        f"{totals['skipped']} skipped, {totals['warnings']} warnings"
+    )
+    if args.dry_run:
+        print("(dry-run: no files were written)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
