@@ -1,3 +1,5 @@
+import datetime
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -110,3 +112,40 @@ def consolidate_scan(
         "skipped": report.skipped,
         "warnings": report.warnings,
     }
+
+
+def run_with_logging(
+    scan_roots: List[Path],
+    target_root: Path,
+    tolerance: float,
+    dry_run: bool,
+    verbose: bool,
+) -> dict:
+    """Orchestrate multiple scans with file + stdout logging, return aggregate report."""
+    target_root.mkdir(parents=True, exist_ok=True)
+    log_path = target_root / "_kaizokuvault.log"
+
+    totals = {"added": 0, "updated": 0, "skipped": 0, "warnings": 0}
+
+    with log_path.open("a", encoding="utf-8") as log_fh:
+        def write(s: str):
+            ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            line = f"{ts} {s}"
+            log_fh.write(line + "\n")
+            if verbose:
+                print(line)
+
+        for scan_root in scan_roots:
+            write(f"[scan]   {scan_root.name} → {target_root}")
+            report = consolidate_scan(scan_root, target_root, tolerance, dry_run, log_line=write)
+            for k in totals:
+                totals[k] += report[k]
+            print(
+                f"{scan_root.name}: "
+                f"{report['added']} added, "
+                f"{report['updated']} updated, "
+                f"{report['skipped']} skipped, "
+                f"{report['warnings']} warnings"
+            )
+
+    return totals

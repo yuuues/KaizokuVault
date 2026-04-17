@@ -90,3 +90,18 @@ def test_source_grows_triggers_update(tmp_path: Path):
     report = consolidate_scan(scan_root, target, tolerance=2, dry_run=False)
     assert report["updated"] == 1
     assert (target / "Inuyasha (es)" / "Chapter 1.00.cbz").stat().st_size == 800
+
+
+def test_log_file_contains_actions(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    _make_cbz(scan_root / "Inuyasha" / "scan_Capítulo 1.00.cbz", size=500, mtime=1000)
+    target = tmp_path / "consolidado"
+
+    from consolidar import run_with_logging
+    run_with_logging([scan_root], target, tolerance=2, dry_run=False, verbose=False)
+
+    log_file = target / "_kaizokuvault.log"
+    assert log_file.exists()
+    content = log_file.read_text(encoding="utf-8")
+    assert "[add]" in content
+    assert "Inuyasha (es)" in content
