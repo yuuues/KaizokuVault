@@ -1,8 +1,11 @@
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
+from config import detect_language, sanitize_folder_name
+from io_ops import Action, FileStat, apply_copy, decide_action
 from parser import parse_cbz_name
-from resolver import Candidate
+from resolver import Candidate, pick_winner
 
 
 def collect_manga_groups(scan_root: Path) -> Dict[str, Dict[Tuple[int, str], List[Candidate]]]:
@@ -33,3 +36,77 @@ def collect_manga_groups(scan_root: Path) -> Dict[str, Dict[Tuple[int, str], Lis
         if manga_groups:
             groups[manga_dir.name] = manga_groups
     return groups
+
+
+@dataclass
+class ScanReport:
+    added: int = 0
+    updated: int = 0
+    skipped: int = 0
+    warnings: int = 0
+
+
+def consolidate_scan(
+    scan_root: Path,
+    target_root: Path,
+    tolerance: float,
+    dry_run: bool = False,
+    log_line=lambda s: None,
+) -> dict:
+    """Process one scan root, copying winners into target_root/{manga} ({lang})/Chapter N.NN.cbz.
+
+    Returns a report dict with counters.
+    """
+    lang = detect_language(scan_root.name)
+    report = ScanReport()
+
+    # Count unparseable files as warnings by re-walking (cheap).
+    for manga_dir in scan_root.iterdir() if scan_root.is_dir() else []:
+        if not manga_dir.is_dir():
+            continue
+        for entry in manga_dir.iterdir():
+            if entry.is_file() and entry.suffix.lower() == ".cbz":
+                if parse_cbz_name(entry.name) is None:
+                    report.warnings += 1
+                    log_line(f"[warn]   unknown pattern: \"{entry.name}\"")
+
+    groups = collect_manga_groups(scan_root)
+    for manga_title, chapters in groups.items():
+        safe_title = sanitize_folder_name(manga_title)
+        dest_dir = target_root / f"{safe_title} ({lang})"
+
+        for (num, dec), candidates in chapters.items():
+            winner = pick_winner(candidates)
+            src_path = Path(winner.path)
+            src_stat = FileStat(size=winner.size, mtime=winner.mtime)
+
+            dest_path = dest_dir / f"Chapter {num}.{dec}.cbz"
+            dst_stat: Optional[FileStat] = None
+            if dest_path.exists():
+                s = dest_path.stat()
+                dst_stat = FileStat(size=s.st_size, mtime=s.st_mtime)
+
+            action = decide_action(src_stat, dst_stat, tolerance)
+            rel = dest_path.relative_to(target_root) if target_root in dest_path.parents else dest_path
+
+            if action is Action.COPY:
+                report.added += 1
+                log_line(f"[add]    {rel}")
+                if not dry_run:
+                    apply_copy(src_path, dest_path)
+            elif action in (Action.UPDATE_SIZE, Action.UPDATE_MTIME):
+                report.updated += 1
+                reason = "size" if action is Action.UPDATE_SIZE else "mtime"
+                log_line(f"[update] {rel} (reason={reason})")
+                if not dry_run:
+                    apply_copy(src_path, dest_path)
+            else:
+                report.skipped += 1
+                log_line(f"[skip]   {rel}")
+
+    return {
+        "added": report.added,
+        "updated": report.updated,
+        "skipped": report.skipped,
+        "warnings": report.warnings,
+    }

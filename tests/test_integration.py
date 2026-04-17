@@ -29,3 +29,20 @@ def test_collect_groups_by_manga_and_chapter(tmp_path: Path):
     assert set(groups["Akatsuki no Yona"].keys()) == {(22, "00"), (23, "00")}
     assert len(groups["Akatsuki no Yona"][(22, "00")]) == 2
     assert len(groups["Inuyasha"][(198, "00")]) == 1
+
+
+from consolidar import consolidate_scan
+
+
+def test_dry_run_does_not_write(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    _make_cbz(scan_root / "Manga A" / "scan_Capítulo 1.00.cbz", size=1000, mtime=100)
+    target = tmp_path / "consolidado"
+
+    report = consolidate_scan(scan_root, target, tolerance=2, dry_run=True)
+
+    assert not target.exists()  # dry-run writes nothing
+    assert report["added"] == 1
+    assert report["updated"] == 0
+    assert report["skipped"] == 0
+    assert report["warnings"] == 0
