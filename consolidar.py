@@ -122,6 +122,24 @@ def consolidate_scan(
                 report.skipped += 1
                 log_line(f"[skip]   {rel}")
 
+    # In move mode, try to remove now-empty source manga folders (and then the
+    # scan root itself). rmdir only succeeds on empty directories, so anything
+    # still holding unparseable files or leftover copies stays put.
+    if move and not dry_run and scan_root.is_dir():
+        for manga_dir in sorted(scan_root.iterdir()):
+            if not manga_dir.is_dir():
+                continue
+            try:
+                manga_dir.rmdir()
+                log_line(f"[cleanup] removed empty folder: {manga_dir.name}")
+            except OSError:
+                pass
+        try:
+            scan_root.rmdir()
+            log_line(f"[cleanup] removed empty scan root: {scan_root.name}")
+        except OSError:
+            pass
+
     return {
         "added": report.added,
         "updated": report.updated,

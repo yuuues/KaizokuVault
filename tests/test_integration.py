@@ -133,3 +133,30 @@ def test_move_logs_move_tag(tmp_path: Path):
     log = (target / "_kaizokuvault.log").read_text(encoding="utf-8")
     assert "[move]" in log
     assert "[add]" not in log
+
+
+def test_move_removes_empty_source_folders(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    manga_dir = scan_root / "Inuyasha"
+    _make_cbz(manga_dir / "scan_Capítulo 1.00.cbz", size=500, mtime=1000)
+    target = tmp_path / "consolidado"
+
+    consolidate_scan(scan_root, target, tolerance=2, dry_run=False, move=True)
+
+    assert not manga_dir.exists()   # emptied and removed
+    assert not scan_root.exists()   # empty scan root removed too
+
+
+def test_move_keeps_folders_with_unparseable_leftovers(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    manga_dir = scan_root / "Inuyasha"
+    _make_cbz(manga_dir / "scan_Capítulo 1.00.cbz", size=500, mtime=1000)
+    # Unparseable file stays behind and must keep the folder alive.
+    _make_cbz(manga_dir / "One Shot.cbz", size=200, mtime=900)
+    target = tmp_path / "consolidado"
+
+    consolidate_scan(scan_root, target, tolerance=2, dry_run=False, move=True)
+
+    assert manga_dir.exists()  # still has One Shot.cbz, so folder stays
+    assert (manga_dir / "One Shot.cbz").exists()
+    assert not (manga_dir / "scan_Capítulo 1.00.cbz").exists()  # moved
