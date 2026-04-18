@@ -483,10 +483,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         action="store_true",
         help="With --validate, print only series that have missing chapters.",
     )
+    parser.add_argument(
+        "--source",
+        help="Override SOURCE_ROOT from .env for this run.",
+    )
+    parser.add_argument(
+        "--target",
+        help="Override TARGET_ROOT from .env for this run.",
+    )
     args = parser.parse_args(argv)
 
     cfg = load_env(Path(args.env))
-    target_root = Path(cfg["TARGET_ROOT"])
+    target_root = Path(args.target) if args.target else Path(cfg["TARGET_ROOT"])
 
     migrate_result = None
     if args.migrate_dest:
@@ -506,7 +514,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     skip_main = (args.validate or args.migrate_dest) and not args.move
     totals = None
     if not skip_main:
-        source_root = Path(cfg["SOURCE_ROOT"])
+        source_root = Path(args.source) if args.source else Path(cfg["SOURCE_ROOT"])
         tolerance = cfg["MTIME_TOLERANCE"]
         scans = cfg["SCANS"]
         scan_roots = [source_root / s for s in scans]

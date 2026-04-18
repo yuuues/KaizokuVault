@@ -26,7 +26,11 @@ python consolidar.py --move           # move instead of copy (consumes source)
 python consolidar.py --migrate-dest   # rename old "Chapter N.NN.cbz" files
 python consolidar.py --validate       # audit: per-series counts, range, gaps
 python consolidar.py --validate --only-gaps   # same but only print series with gaps
+python consolidar.py --target D:/other_lib --validate   # one-off override of TARGET_ROOT
 ```
+
+`--source` and `--target` override the matching `.env` values for that run only;
+the `.env` file is not modified.
 
 Output filenames follow the pattern Kavita expects:
 `{Series} - Chapter N.cbz` (or `Chapter N.DD` if the chapter has a decimal).
