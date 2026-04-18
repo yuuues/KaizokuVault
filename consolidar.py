@@ -88,6 +88,20 @@ def consolidate_scan(
             src_path = Path(winner.path)
             src_stat = FileStat(size=winner.size, mtime=winner.mtime)
 
+            # In move mode, delete losers of a duplicate group up front —
+            # they are redundant copies of what the winner will become.
+            if move and not dry_run and len(candidates) > 1:
+                for c in candidates:
+                    if c is winner:
+                        continue
+                    loser = Path(c.path)
+                    try:
+                        loser.unlink()
+                        log_line(f"[remove] redundant dup: {loser.name}")
+                    except OSError as e:
+                        report.errors += 1
+                        log_line(f"[error]  deleting {loser.name} ({e})")
+
             dest_path = dest_dir / f"Chapter {num}.{dec}.cbz"
             dst_stat: Optional[FileStat] = None
             if dest_path.exists():
@@ -121,6 +135,15 @@ def consolidate_scan(
             else:
                 report.skipped += 1
                 log_line(f"[skip]   {rel}")
+                # In move mode, a skip means the destination already holds
+                # the same-or-better copy, so the source is redundant.
+                if move and not dry_run:
+                    try:
+                        src_path.unlink()
+                        log_line(f"[remove] already at dest: {src_path.name}")
+                    except OSError as e:
+                        report.errors += 1
+                        log_line(f"[error]  deleting {src_path.name} ({e})")
 
     # In move mode, try to remove now-empty source manga folders (and then the
     # scan root itself). rmdir only succeeds on empty directories, so anything

@@ -160,3 +160,36 @@ def test_move_keeps_folders_with_unparseable_leftovers(tmp_path: Path):
     assert manga_dir.exists()  # still has One Shot.cbz, so folder stays
     assert (manga_dir / "One Shot.cbz").exists()
     assert not (manga_dir / "scan_Capítulo 1.00.cbz").exists()  # moved
+
+
+def test_move_deletes_source_on_skip_identical(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    manga_dir = scan_root / "Inuyasha"
+    src = manga_dir / "scan_Capítulo 1.00.cbz"
+    _make_cbz(src, size=500, mtime=1000)
+    # Destination already exists with matching size+mtime (e.g. previous --copy run).
+    target = tmp_path / "consolidado"
+    dest = target / "Inuyasha (es)" / "Chapter 1.00.cbz"
+    _make_cbz(dest, size=500, mtime=1000)
+
+    report = consolidate_scan(scan_root, target, tolerance=2, dry_run=False, move=True)
+
+    assert report["skipped"] == 1
+    assert not src.exists()         # redundant source was deleted
+    assert not manga_dir.exists()   # folder empty -> cleaned up
+    assert dest.exists()            # dest preserved
+
+
+def test_move_deletes_losers_of_duplicate_group(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    manga_dir = scan_root / "Inuyasha"
+    _make_cbz(manga_dir / "scan_Capítulo 1.00.cbz", size=500, mtime=1000)           # loser
+    _make_cbz(manga_dir / "scan_Capítulo 1.00(1).cbz", size=2000, mtime=1000)        # winner
+    target = tmp_path / "consolidado"
+
+    consolidate_scan(scan_root, target, tolerance=2, dry_run=False, move=True)
+
+    dest = target / "Inuyasha (es)" / "Chapter 1.00.cbz"
+    assert dest.exists()
+    assert dest.stat().st_size == 2000   # the winner ended up at dest
+    assert not manga_dir.exists()        # loser deleted + winner moved -> folder gone
