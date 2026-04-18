@@ -50,6 +50,67 @@ class ScanReport:
     errors: int = 0
 
 
+_JUNK_FILENAMES = {"thumbs.db", "desktop.ini", ".ds_store"}
+
+
+def _try_cleanup(scan_root: Path, log_line) -> None:
+    """Sweep OS junk, then attempt rmdir on every subfolder and scan_root itself.
+
+    Every attempt is logged with its outcome so the user can see what happened
+    instead of silently swallowing OSErrors.
+    """
+    def sweep_junk(folder: Path) -> None:
+        for entry in folder.iterdir():
+            if entry.is_file() and entry.name.lower() in _JUNK_FILENAMES:
+                try:
+                    entry.unlink()
+                    log_line(f"[cleanup] removed junk: {entry.relative_to(scan_root)}")
+                except OSError as e:
+                    log_line(f"[cleanup] could not remove junk {entry.name}: {e}")
+
+    def entries_in(folder: Path) -> list:
+        try:
+            return list(folder.iterdir())
+        except OSError as e:
+            log_line(f"[cleanup] could not list {folder.name}: {e}")
+            return []
+
+    # Subfolders first.
+    for manga_dir in sorted(scan_root.iterdir()):
+        if not manga_dir.is_dir():
+            continue
+        sweep_junk(manga_dir)
+        remaining = entries_in(manga_dir)
+        if remaining:
+            log_line(
+                f"[cleanup] kept {manga_dir.name}: "
+                f"{len(remaining)} entrie(s) remain "
+                f"(e.g. {remaining[0].name})"
+            )
+            continue
+        try:
+            manga_dir.rmdir()
+            log_line(f"[cleanup] removed empty folder: {manga_dir.name}")
+        except OSError as e:
+            log_line(f"[cleanup] rmdir failed on {manga_dir.name}: {e}")
+
+    # Scan root itself.
+    sweep_junk(scan_root)
+    remaining = entries_in(scan_root)
+    if remaining:
+        log_line(
+            f"[cleanup] kept scan root {scan_root.name}: "
+            f"{len(remaining)} entrie(s) remain "
+            f"(e.g. {remaining[0].name})"
+        )
+        return
+    try:
+        scan_root.rmdir()
+        log_line(f"[cleanup] removed empty scan root: {scan_root.name}")
+    except OSError as e:
+        log_line(f"[cleanup] rmdir failed on scan root {scan_root.name}: {e}")
+
+
 def consolidate_scan(
     scan_root: Path,
     target_root: Path,
@@ -152,33 +213,8 @@ def consolidate_scan(
     # directories, so real leftovers (unparseable cbz, subfolders) keep the
     # folder alive.
     if move and not dry_run and scan_root.is_dir():
-        _JUNK = {"thumbs.db", "desktop.ini", ".ds_store"}
-        for manga_dir in sorted(scan_root.iterdir()):
-            if not manga_dir.is_dir():
-                continue
-            for entry in manga_dir.iterdir():
-                if entry.is_file() and entry.name.lower() in _JUNK:
-                    try:
-                        entry.unlink()
-                    except OSError:
-                        pass
-            try:
-                manga_dir.rmdir()
-                log_line(f"[cleanup] removed empty folder: {manga_dir.name}")
-            except OSError:
-                pass
-        # Sweep junk at the scan-root level too before attempting its rmdir.
-        for entry in scan_root.iterdir():
-            if entry.is_file() and entry.name.lower() in _JUNK:
-                try:
-                    entry.unlink()
-                except OSError:
-                    pass
-        try:
-            scan_root.rmdir()
-            log_line(f"[cleanup] removed empty scan root: {scan_root.name}")
-        except OSError:
-            pass
+        log_line(f"[cleanup] scanning {scan_root.name} for empty folders")
+        _try_cleanup(scan_root, log_line)
 
     return {
         "added": report.added,
