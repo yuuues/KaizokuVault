@@ -454,6 +454,16 @@ def run_with_logging(
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    # Force UTF-8 on stdout/stderr so redirecting to a file (which defaults to
+    # cp1252 on Windows) doesn't crash on manga titles containing U+2015, em
+    # dashes, or other non-latin1 characters.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (AttributeError, OSError):
+                pass
+
     parser = argparse.ArgumentParser(
         prog="consolidar",
         description="Consolidate Kaizoku manga downloads into a Kavita-friendly library.",
