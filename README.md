@@ -23,7 +23,13 @@ python consolidar.py --dry-run        # preview without writing
 python consolidar.py --verbose        # log every action to stdout
 python consolidar.py --env other.env  # use a different config
 python consolidar.py --move           # move instead of copy (consumes source)
+python consolidar.py --migrate-dest   # rename old "Chapter N.NN.cbz" files
 ```
+
+Output filenames follow the pattern Kavita expects:
+`{Series} - Chapter N.cbz` (or `Chapter N.DD` if the chapter has a decimal).
+Pair with a folder named `{Series} ({lang})` so Kavita can anchor each series
+unambiguously even when multiple folders contain a "Chapter 1".
 
 A log of every action is appended to `{TARGET_ROOT}/_kaizokuvault.log`.
 

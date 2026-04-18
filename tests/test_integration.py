@@ -56,7 +56,7 @@ def test_live_run_copies_files(tmp_path: Path):
 
     report = consolidate_scan(scan_root, target, tolerance=2, dry_run=False)
 
-    dest = target / "Akatsuki no Yona (es)" / "Chapter 22.00.cbz"
+    dest = target / "Akatsuki no Yona (es)" / "Akatsuki no Yona - Chapter 22.cbz"
     assert dest.exists()
     assert dest.stat().st_size == 2000  # winner is the bigger one
     assert report["added"] == 1
@@ -89,7 +89,7 @@ def test_source_grows_triggers_update(tmp_path: Path):
 
     report = consolidate_scan(scan_root, target, tolerance=2, dry_run=False)
     assert report["updated"] == 1
-    assert (target / "Inuyasha (es)" / "Chapter 1.00.cbz").stat().st_size == 800
+    assert (target / "Inuyasha (es)" / "Inuyasha - Chapter 1.cbz").stat().st_size == 800
 
 
 def test_log_file_contains_actions(tmp_path: Path):
@@ -115,7 +115,7 @@ def test_move_removes_source_and_creates_dest(tmp_path: Path):
 
     report = consolidate_scan(scan_root, target, tolerance=2, dry_run=False, move=True)
 
-    dest = target / "Inuyasha (es)" / "Chapter 1.00.cbz"
+    dest = target / "Inuyasha (es)" / "Inuyasha - Chapter 1.cbz"
     assert dest.exists()
     assert dest.stat().st_size == 500
     assert not src_file.exists()  # source was consumed
@@ -169,7 +169,7 @@ def test_move_deletes_source_on_skip_identical(tmp_path: Path):
     _make_cbz(src, size=500, mtime=1000)
     # Destination already exists with matching size+mtime (e.g. previous --copy run).
     target = tmp_path / "consolidado"
-    dest = target / "Inuyasha (es)" / "Chapter 1.00.cbz"
+    dest = target / "Inuyasha (es)" / "Inuyasha - Chapter 1.cbz"
     _make_cbz(dest, size=500, mtime=1000)
 
     report = consolidate_scan(scan_root, target, tolerance=2, dry_run=False, move=True)
@@ -303,7 +303,51 @@ def test_move_deletes_losers_of_duplicate_group(tmp_path: Path):
 
     consolidate_scan(scan_root, target, tolerance=2, dry_run=False, move=True)
 
-    dest = target / "Inuyasha (es)" / "Chapter 1.00.cbz"
+    dest = target / "Inuyasha (es)" / "Inuyasha - Chapter 1.cbz"
     assert dest.exists()
     assert dest.stat().st_size == 2000   # the winner ended up at dest
     assert not manga_dir.exists()        # loser deleted + winner moved -> folder gone
+
+
+def test_migrate_destination_renames_legacy_names(tmp_path: Path):
+    from consolidar import migrate_destination
+
+    target = tmp_path / "consolidado"
+    akatsuki = target / "Akatsuki no Yona (es)"
+    akatsuki.mkdir(parents=True)
+    (akatsuki / "Chapter 22.00.cbz").write_bytes(b"a")
+    (akatsuki / "Chapter 23.50.cbz").write_bytes(b"b")
+    (akatsuki / "Chapter 1.cbz").write_bytes(b"c")  # already partial-new style
+
+    inu = target / "Inuyasha (es)"
+    inu.mkdir(parents=True)
+    (inu / "Chapter 10.00.cbz").write_bytes(b"d")
+    (inu / "Inuyasha - Chapter 11.cbz").write_bytes(b"e")  # already new-style, leave
+
+    result = migrate_destination(target, dry_run=False)
+
+    assert (akatsuki / "Akatsuki no Yona - Chapter 22.cbz").exists()
+    assert (akatsuki / "Akatsuki no Yona - Chapter 23.50.cbz").exists()
+    assert (akatsuki / "Akatsuki no Yona - Chapter 1.cbz").exists()
+    assert (inu / "Inuyasha - Chapter 10.cbz").exists()
+    assert (inu / "Inuyasha - Chapter 11.cbz").exists()
+    # Legacy names gone.
+    assert not (akatsuki / "Chapter 22.00.cbz").exists()
+    assert not (inu / "Chapter 10.00.cbz").exists()
+    assert result["renamed"] == 4
+    assert result["errors"] == 0
+
+
+def test_migrate_destination_dry_run_does_not_rename(tmp_path: Path):
+    from consolidar import migrate_destination
+    target = tmp_path / "consolidado"
+    series = target / "Naruto (es)"
+    series.mkdir(parents=True)
+    legacy = series / "Chapter 1.00.cbz"
+    legacy.write_bytes(b"x")
+
+    result = migrate_destination(target, dry_run=True)
+
+    assert legacy.exists()
+    assert not (series / "Naruto - Chapter 1.cbz").exists()
+    assert result["renamed"] == 1  # counts what it would rename

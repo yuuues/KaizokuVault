@@ -218,7 +218,24 @@ def consolidate_scan(
                         report.errors += 1
                         log_line(f"[error]  deleting {loser.name} ({e})")
 
-            dest_path = dest_dir / f"Chapter {num}.{dec}.cbz"
+            chapter_str = str(num) if dec == "00" else f"{num}.{dec}"
+            dest_path = dest_dir / f"{safe_title} - Chapter {chapter_str}.cbz"
+
+            # Migrate filenames from an older naming scheme ("Chapter N.NN.cbz"
+            # without the series prefix Kavita needs to pin files to a series).
+            if not dest_path.exists() and dest_dir.is_dir():
+                legacy_candidates = [
+                    dest_dir / f"Chapter {num}.{dec}.cbz",
+                    dest_dir / f"Chapter {num}.cbz",
+                ]
+                for legacy in legacy_candidates:
+                    if legacy.exists() and not dest_path.exists():
+                        try:
+                            legacy.rename(dest_path)
+                            log_line(f"[migrate] {legacy.name} -> {dest_path.name}")
+                        except OSError as e:
+                            log_line(f"[error]  migrating {legacy.name} ({e})")
+
             dst_stat: Optional[FileStat] = None
             if dest_path.exists():
                 s = dest_path.stat()
@@ -280,6 +297,64 @@ def consolidate_scan(
     }
 
 
+import re as _re
+
+_LEGACY_CHAPTER_NAME = _re.compile(
+    r"^Chapter\s+(?P<num>\d+)(?:\.(?P<dec>\d+))?\.cbz$",
+    _re.IGNORECASE,
+)
+_LANG_SUFFIX = _re.compile(r"\s*\((?:es|en|all|unk)\)\s*$", _re.IGNORECASE)
+
+
+def migrate_destination(target_root: Path, dry_run: bool, log_line=lambda s: None) -> dict:
+    """Walk target_root and rename legacy "Chapter N.NN.cbz" to "{series} - Chapter N.cbz".
+
+    Series name is derived from the parent folder, stripping any (es)/(en)/(all)/(unk)
+    suffix so the filename matches what the main pipeline would produce today.
+    Files already in the new format are left untouched.
+    """
+    renamed = 0
+    skipped = 0
+    errors = 0
+    if not target_root.is_dir():
+        return {"renamed": renamed, "skipped": skipped, "errors": errors}
+
+    for series_dir in sorted(target_root.iterdir()):
+        if not series_dir.is_dir():
+            continue
+        series = _LANG_SUFFIX.sub("", series_dir.name).strip()
+        for entry in sorted(series_dir.iterdir()):
+            if not entry.is_file() or entry.suffix.lower() != ".cbz":
+                continue
+            m = _LEGACY_CHAPTER_NAME.match(entry.name)
+            if not m:
+                continue
+            num = int(m.group("num"))
+            dec = m.group("dec") or ""
+            chapter_str = str(num) if dec in ("", "00") else f"{num}.{dec}"
+            new_name = f"{series} - Chapter {chapter_str}.cbz"
+            if new_name == entry.name:
+                continue
+            new_path = entry.with_name(new_name)
+            if new_path.exists():
+                log_line(f"[migrate] skip {entry.relative_to(target_root)}: target already exists")
+                skipped += 1
+                continue
+            if dry_run:
+                log_line(f"[migrate] would rename {entry.name} -> {new_name}")
+                renamed += 1
+                continue
+            try:
+                entry.rename(new_path)
+                log_line(f"[migrate] {entry.relative_to(target_root)} -> {new_name}")
+                renamed += 1
+            except OSError as e:
+                log_line(f"[error]  migrate {entry.name} ({e})")
+                errors += 1
+
+    return {"renamed": renamed, "skipped": skipped, "errors": errors}
+
+
 def run_with_logging(
     scan_roots: List[Path],
     target_root: Path,
@@ -334,12 +409,39 @@ def main(argv: Optional[List[str]] = None) -> int:
         action="store_true",
         help="Move files instead of copying. Same-volume only. Destructive: source is consumed.",
     )
+    parser.add_argument(
+        "--migrate-dest",
+        action="store_true",
+        help="Rename existing 'Chapter N.NN.cbz' files in TARGET_ROOT to the new "
+             "'{Series} - Chapter N.cbz' format Kavita expects. Does not touch the source.",
+    )
     args = parser.parse_args(argv)
 
     cfg = load_env(Path(args.env))
+    target_root = Path(cfg["TARGET_ROOT"])
+
+    if args.migrate_dest:
+        target_root.mkdir(parents=True, exist_ok=True)
+        log_path = target_root / "_kaizokuvault.log"
+        with log_path.open("a", encoding="utf-8") as log_fh:
+            def write(s: str):
+                ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                line = f"{ts} {s}"
+                log_fh.write(line + "\n")
+                if args.verbose:
+                    print(line)
+            result = migrate_destination(target_root, args.dry_run, log_line=write)
+        print("---")
+        print(
+            f"MIGRATE: {result['renamed']} renamed, "
+            f"{result['skipped']} skipped (target existed), "
+            f"{result['errors']} errors"
+        )
+        if args.dry_run:
+            print("(dry-run: no files were renamed)")
+        return 0
 
     source_root = Path(cfg["SOURCE_ROOT"])
-    target_root = Path(cfg["TARGET_ROOT"])
     tolerance = cfg["MTIME_TOLERANCE"]
     scans = cfg["SCANS"]
 
