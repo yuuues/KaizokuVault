@@ -1,8 +1,14 @@
 import shutil
+import time
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Optional
+
+
+# WinError 362: ERROR_CLOUD_FILE_PROVIDER_NOT_RUNNING — OneDrive placeholder
+# can't be hydrated because the cloud provider isn't responding. Transient.
+_CLOUD_PROVIDER_NOT_RUNNING = 362
 
 
 class Action(Enum):
@@ -31,6 +37,15 @@ def decide_action(src: FileStat, dst: Optional[FileStat], tolerance: float) -> A
     return Action.SKIP_KEPT
 
 
-def apply_copy(src: Path, dst: Path) -> None:
+def apply_copy(src: Path, dst: Path, max_retries: int = 3, backoff_seconds: float = 2.0) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dst)  # copy2 preserves mtime
+    for attempt in range(max_retries):
+        try:
+            shutil.copy2(src, dst)  # copy2 preserves mtime
+            return
+        except OSError as e:
+            last_attempt = attempt == max_retries - 1
+            if getattr(e, "winerror", None) == _CLOUD_PROVIDER_NOT_RUNNING and not last_attempt:
+                time.sleep(backoff_seconds * (attempt + 1))
+                continue
+            raise

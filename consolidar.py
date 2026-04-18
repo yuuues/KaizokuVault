@@ -47,6 +47,7 @@ class ScanReport:
     updated: int = 0
     skipped: int = 0
     warnings: int = 0
+    errors: int = 0
 
 
 def consolidate_scan(
@@ -93,16 +94,26 @@ def consolidate_scan(
             rel = dest_path.relative_to(target_root) if target_root in dest_path.parents else dest_path
 
             if action is Action.COPY:
-                report.added += 1
                 log_line(f"[add]    {rel}")
                 if not dry_run:
-                    apply_copy(src_path, dest_path)
+                    try:
+                        apply_copy(src_path, dest_path)
+                    except OSError as e:
+                        report.errors += 1
+                        log_line(f"[error]  {rel} ({e})")
+                        continue
+                report.added += 1
             elif action in (Action.UPDATE_SIZE, Action.UPDATE_MTIME):
-                report.updated += 1
                 reason = "size" if action is Action.UPDATE_SIZE else "mtime"
                 log_line(f"[update] {rel} (reason={reason})")
                 if not dry_run:
-                    apply_copy(src_path, dest_path)
+                    try:
+                        apply_copy(src_path, dest_path)
+                    except OSError as e:
+                        report.errors += 1
+                        log_line(f"[error]  {rel} ({e})")
+                        continue
+                report.updated += 1
             else:
                 report.skipped += 1
                 log_line(f"[skip]   {rel}")
@@ -112,6 +123,7 @@ def consolidate_scan(
         "updated": report.updated,
         "skipped": report.skipped,
         "warnings": report.warnings,
+        "errors": report.errors,
     }
 
 
@@ -126,7 +138,7 @@ def run_with_logging(
     target_root.mkdir(parents=True, exist_ok=True)
     log_path = target_root / "_kaizokuvault.log"
 
-    totals = {"added": 0, "updated": 0, "skipped": 0, "warnings": 0}
+    totals = {"added": 0, "updated": 0, "skipped": 0, "warnings": 0, "errors": 0}
 
     with log_path.open("a", encoding="utf-8") as log_fh:
         def write(s: str):
@@ -146,7 +158,8 @@ def run_with_logging(
                 f"{report['added']} added, "
                 f"{report['updated']} updated, "
                 f"{report['skipped']} skipped, "
-                f"{report['warnings']} warnings"
+                f"{report['warnings']} warnings, "
+                f"{report['errors']} errors"
             )
 
     return totals
@@ -180,7 +193,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     print("---")
     print(
         f"TOTAL: {totals['added']} added, {totals['updated']} updated, "
-        f"{totals['skipped']} skipped, {totals['warnings']} warnings"
+        f"{totals['skipped']} skipped, {totals['warnings']} warnings, "
+        f"{totals['errors']} errors"
     )
     if args.dry_run:
         print("(dry-run: no files were written)")
