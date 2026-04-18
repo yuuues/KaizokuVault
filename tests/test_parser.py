@@ -39,3 +39,23 @@ def test_title_coexists_with_variant():
 def test_parses_uppercase_cbz_extension():
     result = parse_cbz_name("Scan_Capítulo 5.00.CBZ")
     assert result == ChapterInfo(num=5, dec="00", variant=None, title=None)
+
+
+def test_parses_title_with_space_only_separator():
+    result = parse_cbz_name("CERBERUS SERIES_Capítulo 10.10 Cita con marl parte 2.cbz")
+    assert result == ChapterInfo(num=10, dec="10", variant=None, title="Cita con marl parte 2")
+
+
+def test_parses_title_space_separator_with_variant():
+    result = parse_cbz_name("Scan_Capítulo 5.5 Algo Cool(3).cbz")
+    assert result == ChapterInfo(num=5, dec="50", variant=3, title="Algo Cool")
+
+
+def test_parses_title_underscore_space_no_leading_space():
+    result = parse_cbz_name("Monomario_Capítulo 58.00_ Los Dagons.cbz")
+    assert result == ChapterInfo(num=58, dec="00", variant=None, title="Los Dagons")
+
+
+def test_parses_title_with_internal_underscores():
+    result = parse_cbz_name("NeoProject_Capítulo 2.00_ Vol.1. Cap.2_ Clases.cbz")
+    assert result == ChapterInfo(num=2, dec="00", variant=None, title="Vol.1. Cap.2_ Clases")
