@@ -27,6 +27,8 @@ python consolidar.py --migrate-dest   # rename old "Chapter N.NN.cbz" files
 python consolidar.py --validate       # audit: per-series counts, range, gaps
 python consolidar.py --validate --only-gaps   # same but only print series with gaps
 python consolidar.py --target D:/other_lib --validate   # one-off override of TARGET_ROOT
+python consolidar.py --delete-incomplete 50 --dry-run   # preview: series >=50% missing
+python consolidar.py --delete-incomplete 70             # actually remove: >=70% missing
 ```
 
 `--source` and `--target` override the matching `.env` values for that run only;

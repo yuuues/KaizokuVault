@@ -338,6 +338,52 @@ def test_migrate_destination_renames_legacy_names(tmp_path: Path):
     assert result["errors"] == 0
 
 
+def test_delete_incomplete_removes_sparse_series(tmp_path: Path):
+    from consolidar import delete_incomplete_series
+    target = tmp_path / "consolidado"
+
+    # Sparse: 3 chapters in a 1-100 range => 97% missing.
+    sparse = target / "Mx0 (es)"
+    sparse.mkdir(parents=True)
+    for n in [1, 50, 100]:
+        (sparse / f"Mx0 - Chapter {n}.cbz").write_bytes(b"x")
+
+    # Complete: all chapters 1-10 present.
+    complete = target / "Chronicles (es)"
+    complete.mkdir(parents=True)
+    for n in range(1, 11):
+        (complete / f"Chronicles - Chapter {n}.cbz").write_bytes(b"x")
+
+    # Borderline: 1-10 range, 4 missing => 40%.
+    borderline = target / "Blue Box (es)"
+    borderline.mkdir(parents=True)
+    for n in [1, 2, 3, 7, 8, 10]:
+        (borderline / f"Blue Box - Chapter {n}.cbz").write_bytes(b"x")
+
+    result = delete_incomplete_series(target, threshold_pct=50, dry_run=False)
+
+    assert not sparse.exists()         # 97% missing -> deleted
+    assert complete.exists()           # 0% missing -> kept
+    assert borderline.exists()         # 40% missing, below 50% threshold -> kept
+    assert result["deleted"] == 1
+    assert result["kept"] == 2
+
+
+def test_delete_incomplete_dry_run_keeps_everything(tmp_path: Path):
+    from consolidar import delete_incomplete_series
+    target = tmp_path / "consolidado"
+    sparse = target / "Sparse (es)"
+    sparse.mkdir(parents=True)
+    (sparse / "Sparse - Chapter 1.cbz").write_bytes(b"x")
+    (sparse / "Sparse - Chapter 100.cbz").write_bytes(b"x")
+
+    result = delete_incomplete_series(target, threshold_pct=50, dry_run=True)
+
+    assert sparse.exists()             # dry-run never deletes
+    assert result["deleted"] == 0
+    assert result["would_delete"] == 1
+
+
 def test_validate_destination_reports_counts_and_gaps(tmp_path: Path):
     from consolidar import validate_destination
     target = tmp_path / "consolidado"

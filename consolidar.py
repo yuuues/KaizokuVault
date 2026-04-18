@@ -1,6 +1,7 @@
 import argparse
 import datetime
 import os
+import shutil
 import stat
 import sys
 from dataclasses import dataclass
@@ -325,6 +326,65 @@ def _compact_ranges(nums: List[int]) -> str:
     return ", ".join(ranges)
 
 
+def _rmtree_force_readonly(func, path, exc_info):
+    """shutil.rmtree onerror handler: clear READONLY and retry once."""
+    try:
+        os.chmod(path, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+        func(path)
+    except OSError:
+        raise
+
+
+def delete_incomplete_series(
+    target_root: Path,
+    threshold_pct: float,
+    dry_run: bool,
+    log_line=lambda s: None,
+) -> dict:
+    """Delete series folders whose integer-chapter gap exceeds threshold_pct.
+
+    Ratio = len(missing) / (max - min + 1). A series with min=1 max=100 and
+    only 3 chapters present has 97 missing / 100 = 97% — gone at any
+    threshold <= 97. A complete series has 0 missing / span = 0%, never
+    touched.
+    """
+    results = validate_destination(target_root)
+    deleted = 0
+    would_delete = 0
+    kept = 0
+    errors = 0
+    for r in results:
+        span = r["max"] - r["min"] + 1
+        if span <= 0:
+            kept += 1
+            continue
+        missing_pct = len(r["missing"]) / span * 100
+        series_dir = target_root / r["series"]
+        if missing_pct < threshold_pct:
+            kept += 1
+            continue
+        log_line(
+            f"[{'would-delete' if dry_run else 'delete'}] {r['series']}: "
+            f"{r['count']} ch present, range {r['min']}-{r['max']}, "
+            f"{len(r['missing'])} missing ({missing_pct:.0f}%)"
+        )
+        if dry_run:
+            would_delete += 1
+            continue
+        try:
+            shutil.rmtree(series_dir, onerror=_rmtree_force_readonly)
+            deleted += 1
+        except OSError as e:
+            log_line(f"[error]  deleting {r['series']} ({e})")
+            errors += 1
+    return {
+        "deleted": deleted,
+        "would_delete": would_delete,
+        "kept": kept,
+        "errors": errors,
+    }
+
+
 def validate_destination(target_root: Path) -> List[dict]:
     """Walk target_root and return one dict per series with chapter stats.
 
@@ -494,6 +554,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="With --validate, print only series that have missing chapters.",
     )
     parser.add_argument(
+        "--delete-incomplete",
+        type=float,
+        metavar="PCT",
+        help="Delete series folders in TARGET_ROOT whose missing-chapter ratio "
+             "is >= PCT (e.g. --delete-incomplete 50 removes any series with "
+             "half or more of its chapter range missing). Respects --dry-run.",
+    )
+    parser.add_argument(
         "--source",
         help="Override SOURCE_ROOT from .env for this run.",
     )
@@ -520,8 +588,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             migrate_result = migrate_destination(target_root, args.dry_run, log_line=write)
 
     # The main transfer pipeline runs unless the user asked only for inspection
-    # (--validate) or only for a rename pass (--migrate-dest) without --move.
-    skip_main = (args.validate or args.migrate_dest) and not args.move
+    # (--validate / --delete-incomplete) or only for a rename pass
+    # (--migrate-dest) without --move.
+    skip_main = (
+        (args.validate or args.migrate_dest or args.delete_incomplete is not None)
+        and not args.move
+    )
     totals = None
     if not skip_main:
         source_root = Path(args.source) if args.source else Path(cfg["SOURCE_ROOT"])
@@ -534,6 +606,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         totals = run_with_logging(
             scan_roots, target_root, tolerance, args.dry_run, args.verbose, move=args.move
         )
+
+    delete_result = None
+    if args.delete_incomplete is not None:
+        target_root.mkdir(parents=True, exist_ok=True)
+        log_path = target_root / "_kaizokuvault.log"
+        with log_path.open("a", encoding="utf-8") as log_fh:
+            def write(s: str):
+                ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                line = f"{ts} {s}"
+                log_fh.write(line + "\n")
+                if args.verbose:
+                    print(line)
+            delete_result = delete_incomplete_series(
+                target_root, args.delete_incomplete, args.dry_run, log_line=write
+            )
 
     validate_results = None
     if args.validate:
@@ -552,6 +639,17 @@ def main(argv: Optional[List[str]] = None) -> int:
             f"{totals['skipped']} skipped, {totals['warnings']} warnings, "
             f"{totals['errors']} errors"
         )
+    if delete_result is not None:
+        if args.dry_run:
+            print(
+                f"DELETE (dry-run): would delete {delete_result['would_delete']} series, "
+                f"keep {delete_result['kept']}, {delete_result['errors']} errors"
+            )
+        else:
+            print(
+                f"DELETE: {delete_result['deleted']} series removed, "
+                f"{delete_result['kept']} kept, {delete_result['errors']} errors"
+            )
     if validate_results is not None:
         shown = 0
         gap_series = 0
