@@ -76,6 +76,17 @@ def apply_copy(src: Path, dst: Path, max_retries: int = 3, backoff_seconds: floa
                 pass
 
 
+def apply_move(src: Path, dst: Path) -> None:
+    """Rename src to dst. Atomic on the same volume; never reads file content.
+
+    Same-volume on Windows is a directory-entry rename — no CopyFile2, no
+    OneDrive hydration, no byte-level I/O. Cross-volume renames raise OSError
+    (errno 18); if you need cross-volume, use apply_copy instead.
+    """
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(src, dst)
+
+
 def _copy_with_strategies(src: Path, tmp: Path, max_retries: int, backoff_seconds: float) -> None:
     """Try shutil.copy2 (fast), then manual Python I/O, then cmd /c copy."""
     # Strategy 1: shutil.copy2 (fast path, uses CopyFile2 on Windows).

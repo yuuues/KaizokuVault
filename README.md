@@ -22,9 +22,20 @@ python consolidar.py                  # copy new/updated chapters
 python consolidar.py --dry-run        # preview without writing
 python consolidar.py --verbose        # log every action to stdout
 python consolidar.py --env other.env  # use a different config
+python consolidar.py --move           # move instead of copy (consumes source)
 ```
 
 A log of every action is appended to `{TARGET_ROOT}/_kaizokuvault.log`.
+
+### `--move`
+
+Uses `os.replace` instead of `shutil.copy2`. On the same NTFS volume it is a
+directory-entry rename — instant, no byte I/O, no extra disk. Trade-offs:
+
+- **Destructive:** source files are gone after a successful move. Use only when the
+  source folder is a disposable staging area.
+- **Same volume only:** moving across drives raises `OSError` (errno 18).
+- **Idempotent:** if the run is interrupted, the next pass picks up where it left off.
 
 ## Configuration
 

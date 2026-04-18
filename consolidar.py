@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from config import detect_language, load_env, sanitize_folder_name
-from io_ops import Action, FileStat, apply_copy, decide_action
+from io_ops import Action, FileStat, apply_copy, apply_move, decide_action
 from parser import parse_cbz_name
 from resolver import Candidate, pick_winner
 
@@ -55,14 +55,18 @@ def consolidate_scan(
     target_root: Path,
     tolerance: float,
     dry_run: bool = False,
+    move: bool = False,
     log_line=lambda s: None,
 ) -> dict:
-    """Process one scan root, copying winners into target_root/{manga} ({lang})/Chapter N.NN.cbz.
+    """Process one scan root, copying (or moving) winners into
+    target_root/{manga} ({lang})/Chapter N.NN.cbz.
 
     Returns a report dict with counters.
     """
     lang = detect_language(scan_root.name)
     report = ScanReport()
+    transfer = apply_move if move else apply_copy
+    tag = "[move]  " if move else "[add]   "
 
     # Count unparseable files as warnings by re-walking (cheap).
     for manga_dir in scan_root.iterdir() if scan_root.is_dir() else []:
@@ -94,10 +98,10 @@ def consolidate_scan(
             rel = dest_path.relative_to(target_root) if target_root in dest_path.parents else dest_path
 
             if action is Action.COPY:
-                log_line(f"[add]    {rel}")
+                log_line(f"{tag} {rel}")
                 if not dry_run:
                     try:
-                        apply_copy(src_path, dest_path)
+                        transfer(src_path, dest_path)
                     except OSError as e:
                         report.errors += 1
                         log_line(f"[error]  {rel} ({e})")
@@ -108,7 +112,7 @@ def consolidate_scan(
                 log_line(f"[update] {rel} (reason={reason})")
                 if not dry_run:
                     try:
-                        apply_copy(src_path, dest_path)
+                        transfer(src_path, dest_path)
                     except OSError as e:
                         report.errors += 1
                         log_line(f"[error]  {rel} ({e})")
@@ -133,6 +137,7 @@ def run_with_logging(
     tolerance: float,
     dry_run: bool,
     verbose: bool,
+    move: bool = False,
 ) -> dict:
     """Orchestrate multiple scans with file + stdout logging, return aggregate report."""
     target_root.mkdir(parents=True, exist_ok=True)
@@ -150,7 +155,9 @@ def run_with_logging(
 
         for scan_root in scan_roots:
             write(f"[scan]   {scan_root.name} -> {target_root}")
-            report = consolidate_scan(scan_root, target_root, tolerance, dry_run, log_line=write)
+            report = consolidate_scan(
+                scan_root, target_root, tolerance, dry_run, move=move, log_line=write
+            )
             for k in totals:
                 totals[k] += report[k]
             print(
@@ -173,6 +180,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="Print actions but do not write.")
     parser.add_argument("--verbose", action="store_true", help="Print every action to stdout.")
     parser.add_argument("--env", default=".env", help="Path to .env file (default: ./.env)")
+    parser.add_argument(
+        "--move",
+        action="store_true",
+        help="Move files instead of copying. Same-volume only. Destructive: source is consumed.",
+    )
     args = parser.parse_args(argv)
 
     cfg = load_env(Path(args.env))
@@ -188,7 +200,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not sr.is_dir():
             print(f"warning: scan folder not found: {sr}", file=sys.stderr)
 
-    totals = run_with_logging(scan_roots, target_root, tolerance, args.dry_run, args.verbose)
+    totals = run_with_logging(
+        scan_roots, target_root, tolerance, args.dry_run, args.verbose, move=args.move
+    )
 
     print("---")
     print(

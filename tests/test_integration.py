@@ -105,3 +105,31 @@ def test_log_file_contains_actions(tmp_path: Path):
     content = log_file.read_text(encoding="utf-8")
     assert "[add]" in content
     assert "Inuyasha (es)" in content
+
+
+def test_move_removes_source_and_creates_dest(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    src_file = scan_root / "Inuyasha" / "scan_Capítulo 1.00.cbz"
+    _make_cbz(src_file, size=500, mtime=1000)
+    target = tmp_path / "consolidado"
+
+    report = consolidate_scan(scan_root, target, tolerance=2, dry_run=False, move=True)
+
+    dest = target / "Inuyasha (es)" / "Chapter 1.00.cbz"
+    assert dest.exists()
+    assert dest.stat().st_size == 500
+    assert not src_file.exists()  # source was consumed
+    assert report["added"] == 1
+
+
+def test_move_logs_move_tag(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    _make_cbz(scan_root / "Inuyasha" / "scan_Capítulo 1.00.cbz", size=500, mtime=1000)
+    target = tmp_path / "consolidado"
+
+    from consolidar import run_with_logging
+    run_with_logging([scan_root], target, tolerance=2, dry_run=False, verbose=False, move=True)
+
+    log = (target / "_kaizokuvault.log").read_text(encoding="utf-8")
+    assert "[move]" in log
+    assert "[add]" not in log
