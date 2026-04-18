@@ -103,11 +103,26 @@ def _try_cleanup(scan_root: Path, log_line) -> None:
             log_line(f"[cleanup] rmdir failed on {d.name}: {e}")
 
     def rmdir_empty_tree(root: Path) -> None:
-        """Bottom-up rmdir of empty subfolders under root (not root itself)."""
-        for current, _dirs, _files in os.walk(root, topdown=False):
+        """Bottom-up: delete non-.cbz leftovers inside subfolders, then rmdir empties.
+
+        Staging directories like "Chapter N._tmp" hold the individual page
+        images (webp/jpg/png) from an interrupted Kaizoku download. In move
+        mode the source is disposable, so those images are garbage. .cbz
+        files (even unparseable ones) are preserved regardless of depth.
+        """
+        for current, _dirs, files in os.walk(root, topdown=False):
             p = Path(current)
             if p == root:
                 continue
+            for name in files:
+                f = p / name
+                if not f.is_file() or f.suffix.lower() == ".cbz":
+                    continue
+                try:
+                    f.unlink()
+                    log_line(f"[remove] non-cbz: {f.relative_to(scan_root)}")
+                except OSError as e:
+                    log_line(f"[error]  deleting non-cbz {f.name} ({e})")
             sweep_junk(p)
             if not list(p.iterdir()):
                 rmdir_with_chmod_retry(p)

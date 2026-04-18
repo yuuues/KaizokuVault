@@ -214,6 +214,33 @@ def test_copy_mode_keeps_non_cbz_files(tmp_path: Path):
     assert (manga_dir / "cover.webp").exists()
 
 
+def test_move_deletes_non_cbz_in_nested_subfolders(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    manga_dir = scan_root / "LA DAMA BEBÉ"
+    _make_cbz(manga_dir / "scan_Capítulo 1.00.cbz", size=500, mtime=1000)
+    # Kaizoku _tmp staging folder with leftover page images.
+    tmp_chapter = manga_dir / "Invictus_Capítulo 173.00_tmp"
+    tmp_chapter.mkdir()
+    (tmp_chapter / "001.webp").write_bytes(b"page-1")
+    (tmp_chapter / "002.jpg").write_bytes(b"page-2")
+    (tmp_chapter / "003.png").write_bytes(b"page-3")
+    # A partial cbz inside the subfolder should NOT be touched — unparseable .cbz
+    # files are preserved at any depth.
+    (tmp_chapter / "Preserved One Shot.cbz").write_bytes(b"cbz-blob")
+    target = tmp_path / "consolidado"
+
+    consolidate_scan(scan_root, target, tolerance=2, dry_run=False, move=True)
+
+    # Images gone.
+    assert not (tmp_chapter / "001.webp").exists()
+    assert not (tmp_chapter / "002.jpg").exists()
+    assert not (tmp_chapter / "003.png").exists()
+    # The unparseable .cbz survived, so the subfolder survives with it.
+    assert (tmp_chapter / "Preserved One Shot.cbz").exists()
+    # Manga folder survives because it still holds the _tmp subfolder.
+    assert manga_dir.exists()
+
+
 def test_move_removes_empty_subfolders_inside_manga(tmp_path: Path):
     scan_root = tmp_path / "TuMangaOnline (ES)"
     manga_dir = scan_root / "Blue Box"
