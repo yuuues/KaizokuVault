@@ -59,3 +59,14 @@ def test_parses_title_underscore_space_no_leading_space():
 def test_parses_title_with_internal_underscores():
     result = parse_cbz_name("NeoProject_Capítulo 2.00_ Vol.1. Cap.2_ Clases.cbz")
     assert result == ChapterInfo(num=2, dec="00", variant=None, title="Vol.1. Cap.2_ Clases")
+
+
+def test_parses_file_with_empty_scan_prefix():
+    # Some manga have no scan name before the leading underscore.
+    result = parse_cbz_name("_Capítulo 13.00.cbz")
+    assert result == ChapterInfo(num=13, dec="00", variant=None, title=None)
+
+
+def test_parses_empty_prefix_with_title():
+    result = parse_cbz_name("_Capítulo 15.00 Viajando a Tsilge.cbz")
+    assert result == ChapterInfo(num=15, dec="00", variant=None, title="Viajando a Tsilge")
