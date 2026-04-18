@@ -82,3 +82,20 @@ def test_parses_bare_chapter_without_any_prefix():
 def test_parses_bare_chapter_with_decimal_and_title():
     result = parse_cbz_name("Capítulo 23.50 Algún Título.cbz")
     assert result == ChapterInfo(num=23, dec="50", variant=None, title="Algún Título")
+
+
+def test_parses_bare_number_only_filename():
+    # Hades no Fansub style: just "1.cbz", "2.cbz".
+    assert parse_cbz_name("1.cbz") == ChapterInfo(num=1, dec="00", variant=None, title=None)
+    assert parse_cbz_name("2.cbz") == ChapterInfo(num=2, dec="00", variant=None, title=None)
+    assert parse_cbz_name("120.cbz") == ChapterInfo(num=120, dec="00", variant=None, title=None)
+
+
+def test_parses_bare_number_with_decimal():
+    assert parse_cbz_name("10.5.cbz") == ChapterInfo(num=10, dec="50", variant=None, title=None)
+
+
+def test_bare_number_still_rejects_non_chapters():
+    # "cover.cbz" must still fail; it's not a chapter number.
+    assert parse_cbz_name("cover.cbz") is None
+    assert parse_cbz_name("info.cbz") is None
