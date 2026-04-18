@@ -102,10 +102,21 @@ def _try_cleanup(scan_root: Path, log_line) -> None:
         except OSError as e:
             log_line(f"[cleanup] rmdir failed on {d.name}: {e}")
 
+    def rmdir_empty_tree(root: Path) -> None:
+        """Bottom-up rmdir of empty subfolders under root (not root itself)."""
+        for current, _dirs, _files in os.walk(root, topdown=False):
+            p = Path(current)
+            if p == root:
+                continue
+            sweep_junk(p)
+            if not list(p.iterdir()):
+                rmdir_with_chmod_retry(p)
+
     # Subfolders first.
     for manga_dir in sorted(scan_root.iterdir()):
         if not manga_dir.is_dir():
             continue
+        rmdir_empty_tree(manga_dir)
         sweep_junk(manga_dir)
         remaining = entries_in(manga_dir)
         if remaining:
@@ -148,15 +159,25 @@ def consolidate_scan(
     transfer = apply_move if move else apply_copy
     tag = "[move]  " if move else "[add]   "
 
-    # Count unparseable files as warnings by re-walking (cheap).
+    # Count unparseable .cbz files as warnings, and (in --move mode) delete
+    # non-.cbz garbage left over from the download backup.
     for manga_dir in scan_root.iterdir() if scan_root.is_dir() else []:
         if not manga_dir.is_dir():
             continue
         for entry in manga_dir.iterdir():
-            if entry.is_file() and entry.suffix.lower() == ".cbz":
+            if not entry.is_file():
+                continue
+            if entry.suffix.lower() == ".cbz":
                 if parse_cbz_name(entry.name) is None:
                     report.warnings += 1
                     log_line(f"[warn]   unknown pattern: \"{entry.name}\"")
+            elif move and not dry_run:
+                try:
+                    entry.unlink()
+                    log_line(f"[remove] non-cbz: {entry.name}")
+                except OSError as e:
+                    report.errors += 1
+                    log_line(f"[error]  deleting non-cbz {entry.name} ({e})")
 
     groups = collect_manga_groups(scan_root)
     for manga_title, chapters in groups.items():

@@ -180,6 +180,59 @@ def test_move_deletes_source_on_skip_identical(tmp_path: Path):
     assert dest.exists()            # dest preserved
 
 
+def test_move_deletes_non_cbz_garbage(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    manga_dir = scan_root / "Beatrice"
+    _make_cbz(manga_dir / "scan_Capítulo 1.00.cbz", size=500, mtime=1000)
+    # Residual junk that should be wiped in move mode.
+    (manga_dir / "cover.webp").write_bytes(b"webp-data")
+    (manga_dir / "preview.jpg").write_bytes(b"jpg-data")
+    (manga_dir / "download.part").write_bytes(b"partial")
+    # A .cbz that does not match the regex must be kept as a warning.
+    _make_cbz(manga_dir / "One Shot.cbz", size=200, mtime=900)
+    target = tmp_path / "consolidado"
+
+    consolidate_scan(scan_root, target, tolerance=2, dry_run=False, move=True)
+
+    assert not (manga_dir / "cover.webp").exists()
+    assert not (manga_dir / "preview.jpg").exists()
+    assert not (manga_dir / "download.part").exists()
+    assert (manga_dir / "One Shot.cbz").exists()  # unparseable .cbz kept
+    assert not (manga_dir / "scan_Capítulo 1.00.cbz").exists()  # moved
+
+
+def test_copy_mode_keeps_non_cbz_files(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    manga_dir = scan_root / "Beatrice"
+    _make_cbz(manga_dir / "scan_Capítulo 1.00.cbz", size=500, mtime=1000)
+    (manga_dir / "cover.webp").write_bytes(b"webp-data")
+    target = tmp_path / "consolidado"
+
+    consolidate_scan(scan_root, target, tolerance=2, dry_run=False, move=False)
+
+    # In copy mode, source is sacred; the webp must survive.
+    assert (manga_dir / "cover.webp").exists()
+
+
+def test_move_removes_empty_subfolders_inside_manga(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    manga_dir = scan_root / "Blue Box"
+    _make_cbz(manga_dir / "scan_Capítulo 1.00.cbz", size=500, mtime=1000)
+    # Kaizoku-style partial download leftovers: empty directories sitting
+    # alongside the .cbz files.
+    empty_a = manga_dir / "Chapter 208.00 Crearon recuerdos_tmp"
+    empty_a.mkdir()
+    empty_b = manga_dir / "nested" / "deeper"
+    empty_b.mkdir(parents=True)
+    target = tmp_path / "consolidado"
+
+    consolidate_scan(scan_root, target, tolerance=2, dry_run=False, move=True)
+
+    assert not empty_a.exists()
+    assert not empty_b.exists()
+    assert not manga_dir.exists()  # entire Blue Box gone after inner cleanup
+
+
 def test_move_clears_readonly_attribute_before_rmdir(tmp_path: Path):
     scan_root = tmp_path / "TuMangaOnline (ES)"
     manga_dir = scan_root / "Beatrice"
