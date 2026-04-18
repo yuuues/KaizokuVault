@@ -146,17 +146,34 @@ def consolidate_scan(
                         log_line(f"[error]  deleting {src_path.name} ({e})")
 
     # In move mode, try to remove now-empty source manga folders (and then the
-    # scan root itself). rmdir only succeeds on empty directories, so anything
-    # still holding unparseable files or leftover copies stays put.
+    # scan root itself). Sweep Windows OS junk files first (Thumbs.db,
+    # desktop.ini, .DS_Store) because they silently block rmdir even though
+    # Explorer shows the folder as empty. rmdir only succeeds on truly empty
+    # directories, so real leftovers (unparseable cbz, subfolders) keep the
+    # folder alive.
     if move and not dry_run and scan_root.is_dir():
+        _JUNK = {"thumbs.db", "desktop.ini", ".ds_store"}
         for manga_dir in sorted(scan_root.iterdir()):
             if not manga_dir.is_dir():
                 continue
+            for entry in manga_dir.iterdir():
+                if entry.is_file() and entry.name.lower() in _JUNK:
+                    try:
+                        entry.unlink()
+                    except OSError:
+                        pass
             try:
                 manga_dir.rmdir()
                 log_line(f"[cleanup] removed empty folder: {manga_dir.name}")
             except OSError:
                 pass
+        # Sweep junk at the scan-root level too before attempting its rmdir.
+        for entry in scan_root.iterdir():
+            if entry.is_file() and entry.name.lower() in _JUNK:
+                try:
+                    entry.unlink()
+                except OSError:
+                    pass
         try:
             scan_root.rmdir()
             log_line(f"[cleanup] removed empty scan root: {scan_root.name}")

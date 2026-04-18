@@ -180,6 +180,21 @@ def test_move_deletes_source_on_skip_identical(tmp_path: Path):
     assert dest.exists()            # dest preserved
 
 
+def test_move_sweeps_windows_junk_before_rmdir(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    manga_dir = scan_root / "Inuyasha"
+    _make_cbz(manga_dir / "scan_Capítulo 1.00.cbz", size=500, mtime=1000)
+    # Windows junk that would normally block rmdir.
+    (manga_dir / "Thumbs.db").write_bytes(b"x")
+    (manga_dir / "desktop.ini").write_bytes(b"[.ShellClassInfo]")
+    target = tmp_path / "consolidado"
+
+    consolidate_scan(scan_root, target, tolerance=2, dry_run=False, move=True)
+
+    assert not manga_dir.exists()
+    assert not scan_root.exists()
+
+
 def test_move_deletes_losers_of_duplicate_group(tmp_path: Path):
     scan_root = tmp_path / "TuMangaOnline (ES)"
     manga_dir = scan_root / "Inuyasha"
