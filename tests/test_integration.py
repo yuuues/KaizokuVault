@@ -180,6 +180,25 @@ def test_move_deletes_source_on_skip_identical(tmp_path: Path):
     assert dest.exists()            # dest preserved
 
 
+def test_move_clears_readonly_attribute_before_rmdir(tmp_path: Path):
+    scan_root = tmp_path / "TuMangaOnline (ES)"
+    manga_dir = scan_root / "Beatrice"
+    _make_cbz(manga_dir / "scan_Capítulo 1.00.cbz", size=500, mtime=1000)
+    # Simulate the OneDrive readonly inheritance that blocks rmdir.
+    import stat as _stat
+    # Create the winner target first (so move succeeds), then set readonly
+    # on the soon-to-be-empty source folder.
+    target = tmp_path / "consolidado"
+
+    # Make the manga folder read-only BEFORE running consolidate_scan.
+    import os as _os
+    _os.chmod(manga_dir, _stat.S_IREAD | _stat.S_IEXEC)
+
+    consolidate_scan(scan_root, target, tolerance=2, dry_run=False, move=True)
+
+    assert not manga_dir.exists()  # readonly was cleared, folder removed
+
+
 def test_move_sweeps_windows_junk_before_rmdir(tmp_path: Path):
     scan_root = tmp_path / "TuMangaOnline (ES)"
     manga_dir = scan_root / "Inuyasha"

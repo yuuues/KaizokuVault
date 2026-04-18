@@ -1,5 +1,7 @@
 import argparse
 import datetime
+import os
+import stat
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -75,6 +77,31 @@ def _try_cleanup(scan_root: Path, log_line) -> None:
             log_line(f"[cleanup] could not list {folder.name}: {e}")
             return []
 
+    def rmdir_with_chmod_retry(d: Path) -> None:
+        """rmdir, clearing the READONLY attribute first if the first try denies access.
+
+        Folders moved out of a OneDrive-synced tree often keep the READONLY bit
+        OneDrive set on them. NTFS rmdir refuses to delete those with WinError 5
+        until the bit is cleared.
+        """
+        try:
+            d.rmdir()
+            log_line(f"[cleanup] removed empty folder: {d.name}")
+            return
+        except PermissionError:
+            try:
+                os.chmod(d, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+            except OSError as chmod_err:
+                log_line(f"[cleanup] chmod failed on {d.name}: {chmod_err}")
+                return
+            try:
+                d.rmdir()
+                log_line(f"[cleanup] removed empty folder (after chmod): {d.name}")
+            except OSError as e2:
+                log_line(f"[cleanup] rmdir failed on {d.name} after chmod: {e2}")
+        except OSError as e:
+            log_line(f"[cleanup] rmdir failed on {d.name}: {e}")
+
     # Subfolders first.
     for manga_dir in sorted(scan_root.iterdir()):
         if not manga_dir.is_dir():
@@ -88,11 +115,7 @@ def _try_cleanup(scan_root: Path, log_line) -> None:
                 f"(e.g. {remaining[0].name})"
             )
             continue
-        try:
-            manga_dir.rmdir()
-            log_line(f"[cleanup] removed empty folder: {manga_dir.name}")
-        except OSError as e:
-            log_line(f"[cleanup] rmdir failed on {manga_dir.name}: {e}")
+        rmdir_with_chmod_retry(manga_dir)
 
     # Scan root itself.
     sweep_junk(scan_root)
@@ -104,11 +127,7 @@ def _try_cleanup(scan_root: Path, log_line) -> None:
             f"(e.g. {remaining[0].name})"
         )
         return
-    try:
-        scan_root.rmdir()
-        log_line(f"[cleanup] removed empty scan root: {scan_root.name}")
-    except OSError as e:
-        log_line(f"[cleanup] rmdir failed on scan root {scan_root.name}: {e}")
+    rmdir_with_chmod_retry(scan_root)
 
 
 def consolidate_scan(
