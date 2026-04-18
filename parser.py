@@ -12,7 +12,7 @@ class ChapterInfo:
 
 
 _PATTERN = re.compile(
-    r"^(?P<scan_prefix>.*?)_"
+    r"^(?:(?P<scan_prefix>.*?)_)?"
     r"(?P<tipo>Capítulo|Capitulo|Chapter)\s+"
     r"(?P<num>\d+)(?:\.(?P<dec>\d+))?"
     r"(?:[\s_]+(?P<title>.+?))?"

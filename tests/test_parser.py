@@ -70,3 +70,15 @@ def test_parses_file_with_empty_scan_prefix():
 def test_parses_empty_prefix_with_title():
     result = parse_cbz_name("_Capítulo 15.00 Viajando a Tsilge.cbz")
     assert result == ChapterInfo(num=15, dec="00", variant=None, title="Viajando a Tsilge")
+
+
+def test_parses_bare_chapter_without_any_prefix():
+    # Some scans name their files just "Chapter N.cbz" without any underscore
+    # or scan name in front.
+    result = parse_cbz_name("Chapter 10.cbz")
+    assert result == ChapterInfo(num=10, dec="00", variant=None, title=None)
+
+
+def test_parses_bare_chapter_with_decimal_and_title():
+    result = parse_cbz_name("Capítulo 23.50 Algún Título.cbz")
+    assert result == ChapterInfo(num=23, dec="50", variant=None, title="Algún Título")
