@@ -1,5 +1,6 @@
 import os
 import shutil
+import subprocess
 import time
 from dataclasses import dataclass
 from enum import Enum
@@ -41,27 +42,76 @@ def decide_action(src: FileStat, dst: Optional[FileStat], tolerance: float) -> A
 
 
 def apply_copy(src: Path, dst: Path, max_retries: int = 3, backoff_seconds: float = 2.0) -> None:
+    """Copy src to dst atomically: write to temp file, validate size, then rename.
+
+    If every strategy fails, the temp file is deleted and dst is left untouched,
+    so a partial 0-byte file never ends up at the destination path.
+    """
     dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(dst.name + ".kvtmp")
+    expected_size = src.stat().st_size
+
+    try:
+        _copy_with_strategies(src, tmp, max_retries, backoff_seconds)
+
+        actual_size = tmp.stat().st_size
+        if actual_size != expected_size:
+            raise OSError(
+                f"size mismatch after copy: got {actual_size} bytes, "
+                f"expected {expected_size} bytes"
+            )
+
+        # Preserve mtime on tmp before the atomic rename.
+        src_stat = src.stat()
+        os.utime(tmp, ns=(src_stat.st_atime_ns, src_stat.st_mtime_ns))
+
+        if dst.exists():
+            dst.unlink()
+        tmp.rename(dst)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def _copy_with_strategies(src: Path, tmp: Path, max_retries: int, backoff_seconds: float) -> None:
+    """Try shutil.copy2 (fast), then manual Python I/O, then cmd /c copy."""
+    # Strategy 1: shutil.copy2 (fast path, uses CopyFile2 on Windows).
+    last_error: Optional[OSError] = None
     for attempt in range(max_retries):
         try:
-            shutil.copy2(src, dst)  # fast path; uses CopyFile2 on Windows
+            if tmp.exists():
+                tmp.unlink()
+            shutil.copy2(src, tmp)
             return
         except OSError as e:
+            last_error = e
             if getattr(e, "winerror", None) != _CLOUD_PROVIDER_NOT_RUNNING:
-                raise
-            last_attempt = attempt == max_retries - 1
-            if not last_attempt:
+                break
+            if attempt < max_retries - 1:
                 time.sleep(backoff_seconds * (attempt + 1))
-                continue
-            # Fast path exhausted retries. Fall back to plain Python I/O,
-            # which does not go through the Windows cloud-file API.
-            _manual_copy(src, dst)
-            return
 
+    # Strategy 2: plain Python open/read/write (bypasses CopyFile2).
+    try:
+        if tmp.exists():
+            tmp.unlink()
+        with open(src, "rb") as fsrc, open(tmp, "wb") as fdst:
+            shutil.copyfileobj(fsrc, fdst, length=1024 * 1024)
+        return
+    except OSError as e:
+        last_error = e
 
-def _manual_copy(src: Path, dst: Path) -> None:
-    """Byte-for-byte copy using stdlib I/O, bypassing CopyFile2."""
-    with open(src, "rb") as fsrc, open(dst, "wb") as fdst:
-        shutil.copyfileobj(fsrc, fdst, length=1024 * 1024)
-    st = os.stat(src)
-    os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
+    # Strategy 3: shell copy via cmd /c (last resort for OneDrive edge cases).
+    if tmp.exists():
+        tmp.unlink()
+    result = subprocess.run(
+        ["cmd", "/c", "copy", "/Y", "/B", str(src), str(tmp)],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise OSError(
+            f"all copy strategies failed; last python error: {last_error}; "
+            f"cmd copy exit {result.returncode}: {result.stdout.strip() or result.stderr.strip()}"
+        )
