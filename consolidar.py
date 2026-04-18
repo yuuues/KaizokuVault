@@ -420,6 +420,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     cfg = load_env(Path(args.env))
     target_root = Path(cfg["TARGET_ROOT"])
 
+    migrate_result = None
     if args.migrate_dest:
         target_root.mkdir(parents=True, exist_ok=True)
         log_path = target_root / "_kaizokuvault.log"
@@ -430,16 +431,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 log_fh.write(line + "\n")
                 if args.verbose:
                     print(line)
-            result = migrate_destination(target_root, args.dry_run, log_line=write)
-        print("---")
-        print(
-            f"MIGRATE: {result['renamed']} renamed, "
-            f"{result['skipped']} skipped (target existed), "
-            f"{result['errors']} errors"
-        )
-        if args.dry_run:
-            print("(dry-run: no files were renamed)")
-        return 0
+            migrate_result = migrate_destination(target_root, args.dry_run, log_line=write)
 
     source_root = Path(cfg["SOURCE_ROOT"])
     tolerance = cfg["MTIME_TOLERANCE"]
@@ -456,6 +448,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
 
     print("---")
+    if migrate_result is not None:
+        print(
+            f"MIGRATE: {migrate_result['renamed']} renamed, "
+            f"{migrate_result['skipped']} skipped (target existed), "
+            f"{migrate_result['errors']} errors"
+        )
     print(
         f"TOTAL: {totals['added']} added, {totals['updated']} updated, "
         f"{totals['skipped']} skipped, {totals['warnings']} warnings, "
