@@ -304,6 +304,63 @@ _LEGACY_CHAPTER_NAME = _re.compile(
     _re.IGNORECASE,
 )
 _LANG_SUFFIX = _re.compile(r"\s*\((?:es|en|all|unk)\)\s*$", _re.IGNORECASE)
+_CURRENT_CHAPTER_NAME = _re.compile(
+    r" - Chapter (?P<num>\d+)(?:\.(?P<dec>\d+))?\.cbz$",
+    _re.IGNORECASE,
+)
+
+
+def _compact_ranges(nums: List[int]) -> str:
+    if not nums:
+        return ""
+    ranges: List[str] = []
+    start = prev = nums[0]
+    for n in nums[1:]:
+        if n == prev + 1:
+            prev = n
+            continue
+        ranges.append(str(start) if start == prev else f"{start}-{prev}")
+        start = prev = n
+    ranges.append(str(start) if start == prev else f"{start}-{prev}")
+    return ", ".join(ranges)
+
+
+def validate_destination(target_root: Path) -> List[dict]:
+    """Walk target_root and return one dict per series with chapter stats.
+
+    Each dict: series (folder name), count (total .cbz files), min/max integer
+    chapter number, missing (list of integer chapter numbers absent in the
+    [min, max] range). Side-chapters like "12.5" count toward "count" but are
+    not reported as gaps by themselves.
+    """
+    results: List[dict] = []
+    if not target_root.is_dir():
+        return results
+    for series_dir in sorted(target_root.iterdir()):
+        if not series_dir.is_dir():
+            continue
+        ints = set()
+        count = 0
+        for entry in series_dir.iterdir():
+            if not entry.is_file() or entry.suffix.lower() != ".cbz":
+                continue
+            m = _CURRENT_CHAPTER_NAME.search(entry.name)
+            if not m:
+                continue
+            count += 1
+            ints.add(int(m.group("num")))
+        if not ints:
+            continue
+        lo, hi = min(ints), max(ints)
+        missing = [n for n in range(lo, hi + 1) if n not in ints]
+        results.append({
+            "series": series_dir.name,
+            "count": count,
+            "min": lo,
+            "max": hi,
+            "missing": missing,
+        })
+    return results
 
 
 def migrate_destination(target_root: Path, dry_run: bool, log_line=lambda s: None) -> dict:
@@ -415,6 +472,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Rename existing 'Chapter N.NN.cbz' files in TARGET_ROOT to the new "
              "'{Series} - Chapter N.cbz' format Kavita expects. Does not touch the source.",
     )
+    parser.add_argument(
+        "--validate",
+        action="store_true",
+        help="After any transfer / migrate phases, audit TARGET_ROOT and print per-series "
+             "chapter counts, ranges, and missing chapter numbers (gaps).",
+    )
+    parser.add_argument(
+        "--only-gaps",
+        action="store_true",
+        help="With --validate, print only series that have missing chapters.",
+    )
     args = parser.parse_args(argv)
 
     cfg = load_env(Path(args.env))
@@ -433,19 +501,25 @@ def main(argv: Optional[List[str]] = None) -> int:
                     print(line)
             migrate_result = migrate_destination(target_root, args.dry_run, log_line=write)
 
-    source_root = Path(cfg["SOURCE_ROOT"])
-    tolerance = cfg["MTIME_TOLERANCE"]
-    scans = cfg["SCANS"]
+    # The main transfer pipeline runs unless the user asked only for inspection
+    # (--validate) or only for a rename pass (--migrate-dest) without --move.
+    skip_main = (args.validate or args.migrate_dest) and not args.move
+    totals = None
+    if not skip_main:
+        source_root = Path(cfg["SOURCE_ROOT"])
+        tolerance = cfg["MTIME_TOLERANCE"]
+        scans = cfg["SCANS"]
+        scan_roots = [source_root / s for s in scans]
+        for sr in scan_roots:
+            if not sr.is_dir():
+                print(f"warning: scan folder not found: {sr}", file=sys.stderr)
+        totals = run_with_logging(
+            scan_roots, target_root, tolerance, args.dry_run, args.verbose, move=args.move
+        )
 
-    scan_roots = [source_root / s for s in scans]
-
-    for sr in scan_roots:
-        if not sr.is_dir():
-            print(f"warning: scan folder not found: {sr}", file=sys.stderr)
-
-    totals = run_with_logging(
-        scan_roots, target_root, tolerance, args.dry_run, args.verbose, move=args.move
-    )
+    validate_results = None
+    if args.validate:
+        validate_results = validate_destination(target_root)
 
     print("---")
     if migrate_result is not None:
@@ -454,11 +528,39 @@ def main(argv: Optional[List[str]] = None) -> int:
             f"{migrate_result['skipped']} skipped (target existed), "
             f"{migrate_result['errors']} errors"
         )
-    print(
-        f"TOTAL: {totals['added']} added, {totals['updated']} updated, "
-        f"{totals['skipped']} skipped, {totals['warnings']} warnings, "
-        f"{totals['errors']} errors"
-    )
+    if totals is not None:
+        print(
+            f"TOTAL: {totals['added']} added, {totals['updated']} updated, "
+            f"{totals['skipped']} skipped, {totals['warnings']} warnings, "
+            f"{totals['errors']} errors"
+        )
+    if validate_results is not None:
+        shown = 0
+        gap_series = 0
+        gap_chapters = 0
+        for r in validate_results:
+            has_gaps = bool(r["missing"])
+            if has_gaps:
+                gap_series += 1
+                gap_chapters += len(r["missing"])
+            if args.only_gaps and not has_gaps:
+                continue
+            shown += 1
+            if has_gaps:
+                missing = _compact_ranges(r["missing"])
+                print(
+                    f"[audit] {r['series']}: {r['count']} ch, "
+                    f"{r['min']}-{r['max']}, missing: {missing}"
+                )
+            else:
+                print(
+                    f"[audit] {r['series']}: {r['count']} ch, "
+                    f"{r['min']}-{r['max']} (complete)"
+                )
+        print(
+            f"AUDIT: {len(validate_results)} series, "
+            f"{gap_series} with gaps ({gap_chapters} total missing chapters)"
+        )
     if args.dry_run:
         print("(dry-run: no files were written)")
     return 0

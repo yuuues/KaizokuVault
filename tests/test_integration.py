@@ -338,6 +338,44 @@ def test_migrate_destination_renames_legacy_names(tmp_path: Path):
     assert result["errors"] == 0
 
 
+def test_validate_destination_reports_counts_and_gaps(tmp_path: Path):
+    from consolidar import validate_destination
+    target = tmp_path / "consolidado"
+
+    akatsuki = target / "Akatsuki no Yona (es)"
+    akatsuki.mkdir(parents=True)
+    for n in [1, 2, 3, 5, 6, 10]:
+        (akatsuki / f"Akatsuki no Yona - Chapter {n}.cbz").write_bytes(b"x")
+    # A side-chapter that doesn't introduce a gap.
+    (akatsuki / "Akatsuki no Yona - Chapter 6.50.cbz").write_bytes(b"x")
+
+    inu = target / "Inuyasha (es)"
+    inu.mkdir(parents=True)
+    for n in range(1, 11):
+        (inu / f"Inuyasha - Chapter {n}.cbz").write_bytes(b"x")
+
+    results = validate_destination(target)
+
+    by_series = {r["series"]: r for r in results}
+    ay = by_series["Akatsuki no Yona (es)"]
+    assert ay["count"] == 7                  # 6 ints + 1 side chapter
+    assert ay["min"] == 1 and ay["max"] == 10
+    assert ay["missing"] == [4, 7, 8, 9]
+
+    iy = by_series["Inuyasha (es)"]
+    assert iy["count"] == 10
+    assert iy["missing"] == []
+
+
+def test_compact_ranges_groups_consecutive_numbers():
+    from consolidar import _compact_ranges
+    assert _compact_ranges([]) == ""
+    assert _compact_ranges([5]) == "5"
+    assert _compact_ranges([1, 2, 3]) == "1-3"
+    assert _compact_ranges([3, 12, 15, 16, 17]) == "3, 12, 15-17"
+    assert _compact_ranges([1, 3, 5]) == "1, 3, 5"
+
+
 def test_migrate_destination_dry_run_does_not_rename(tmp_path: Path):
     from consolidar import migrate_destination
     target = tmp_path / "consolidado"

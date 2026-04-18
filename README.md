@@ -24,6 +24,8 @@ python consolidar.py --verbose        # log every action to stdout
 python consolidar.py --env other.env  # use a different config
 python consolidar.py --move           # move instead of copy (consumes source)
 python consolidar.py --migrate-dest   # rename old "Chapter N.NN.cbz" files
+python consolidar.py --validate       # audit: per-series counts, range, gaps
+python consolidar.py --validate --only-gaps   # same but only print series with gaps
 ```
 
 Output filenames follow the pattern Kavita expects:
