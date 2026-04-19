@@ -1,10 +1,20 @@
 # KaizokuVault
 
-Consolidates Kaizoku.net manga downloads into a Kavita-friendly library.
+Migrate a **Tachiyomi / Mihon** backup (or a Kaizoku.net download tree) into a
+**Kavita**-friendly library.
 
 ## What it does
 
-Walks each configured scan folder (e.g. `TuMangaOnline (ES)/`), picks the best copy of each chapter (bigger file wins; ties broken by newer mtime), and copies the winners into `{TARGET_ROOT}/{Manga} ({lang})/Chapter N.NN.cbz`. Safe to re-run.
+Reader apps like Tachiyomi and Mihon save chapters as per-source folders full
+of `.cbz` files with all sorts of filename conventions (`Chapter 10.cbz`,
+`Capítulo 1.00.cbz`, `_Capítulo 13.00.cbz`, bare `1.cbz`, scan-prefixed names
+from Kaizoku, etc.). Kavita wants one folder per series and filenames that
+include the series name so its scanner can pin chapters unambiguously.
+
+KaizokuVault walks each configured source folder, parses every chapter
+filename variant, picks the best copy when duplicates exist (bigger file wins;
+newer mtime breaks ties), and writes or moves the winner to
+`{TARGET_ROOT}/{Series} ({lang})/{Series} - Chapter N.cbz`. Safe to re-run.
 
 ## Setup
 
@@ -53,13 +63,23 @@ directory-entry rename — instant, no byte I/O, no extra disk. Trade-offs:
 
 ## Configuration
 
-See `.env.example`. Key: `SCANS` is `;`-separated because names contain spaces and parentheses.
+See `.env.example`. `SCANS` lists the per-source folders inside `SOURCE_ROOT`
+(one per line, semicolon-separated — the separator matters because names
+contain spaces and parentheses).
 
 ```env
-SCANS=TuMangaOnline (ES);LectorManga (ES);1st Kiss (EN)
+SOURCE_ROOT=D:/preconsolidado
+TARGET_ROOT=D:/consolidado
+SCANS=TuMangaOnline (ES);LectorManga (ES);MangaDex (EN);1st Kiss (EN)
 ```
 
-Language is auto-detected from the `(ES)`, `(EN)`, `(ALL)` suffix on the scan folder and appended to the series folder name (`Akatsuki no Yona (es)`), which Kavita treats as separate series.
+For a Tachiyomi/Mihon backup, a "scan" is just what Mihon calls a **source**
+(one folder per source inside the Tachiyomi downloads directory). For
+Kaizoku, it is the scanlator folder.
+
+Language is auto-detected from the `(ES)`, `(EN)`, `(ALL)` suffix on the
+source folder and appended to the series folder name (`Akatsuki no Yona
+(es)`), which Kavita treats as separate series.
 
 ## Tests
 
@@ -73,5 +93,12 @@ Full design: [`docs/superpowers/specs/2026-04-18-kaizokuvault-design.md`](docs/s
 
 ## Caveats
 
-- First run against an OneDrive-synced source may be slow, as placeholders need to hydrate (download). Subsequent runs are fast.
-- The script never deletes from the destination. If a chapter disappears from the source, the consolidated copy stays. A `--prune` flag may be added later.
+- First run against an OneDrive-synced source may be slow, as placeholders
+  need to hydrate (download). Subsequent runs are fast. See the related
+  Windows / OneDrive notes for `WinError 362` fallbacks.
+- The script never deletes from the destination **unless** you pass
+  `--delete-incomplete PCT`, which prunes series whose integer-chapter gap
+  ratio is at or above PCT.
+- Chapter files shaped like "One Shot.cbz" (or any `.cbz` whose filename has
+  no recognisable chapter number) are never deleted or moved — they're
+  reported as `[warn]` so you can decide manually.
